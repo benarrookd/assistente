@@ -85,7 +85,7 @@ done
 NP=$(ls "$ROOT/src/main/assets/pieces" 2>/dev/null | wc -l)
 echo "==> Peças: $NP/12"
 if [ "$NP" -lt 12 ]; then
-    echo "AVISO: faltaram peças! O app vai avisar 'peças não baixadas'."
+    echo "AVISO: peças padrão não baixadas (sem problema: o app aprende as peças pelo botão 📷)."
 fi
 
 # ============ 1b) BAIXAR STOCKFISH (arm64-v8a) ============
@@ -297,19 +297,50 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
- * Localiza o tabuleiro pelas coordenadas (a-h e 1-8) que o chess.com desenha
- * DENTRO do tabuleiro: letras no canto inferior direito da última linha e
- * números no canto superior esquerdo da primeira coluna.
- * (No chess.com: Configurações > Tabuleiro > Coordenadas > "Dentro".)
+ * Localiza o tabuleiro pelas coordenadas (a-h e 1-8), tanto com as coordenadas
+ * DENTRO das casas quanto FORA do tabuleiro. Testa as duas hipóteses e fica
+ * com a que tem a borda do tabuleiro bem definida na imagem.
  */
 object BoardReader {
     data class Board(val left: Int, val top: Int, val side: Int, val whiteBottom: Boolean)
 
-    private const val LETTER_X = 0.86f  // centro da letra, em frações da casa
-    private const val LETTER_Y = 0.86f
-    private const val DIGIT_Y = 0.14f
+    // posição do centro do texto, em frações da casa
+    private const val IN_LETTER_X = 0.86f
+    private const val IN_LETTER_Y = 0.86f
+    private const val IN_DIGIT_Y = 0.14f
+    private const val OUT_LETTER_X = 0.5f
+    private const val OUT_LETTER_Y = 0.2f   // abaixo da borda inferior
+    private const val OUT_DIGIT_Y = 0.5f
 
-    fun locate(blocks: List<TextBlock>, width: Int, height: Int): Board? {
+    private fun lum(c: Int): Double =
+        (((c shr 16) and 0xff) * 299 + ((c shr 8) and 0xff) * 587 + (c and 0xff) * 114) / 1000.0
+
+    // contraste na borda esquerda e superior do tabuleiro hipotético
+    private fun edgeScore(bmp: Bitmap, left: Float, top: Float, q: Float): Double {
+        var s = 0.0
+        var n = 0
+        for (i in 0..7) {
+            val y = (top + (i + 0.5f) * q).toInt()
+            val xl = (left - 6).toInt()
+            val xr = (left + 6).toInt()
+            if (xl >= 0 && xr < bmp.width && y >= 0 && y < bmp.height) {
+                s += abs(lum(bmp.getPixel(xr, y)) - lum(bmp.getPixel(xl, y)))
+                n++
+            }
+            val x = (left + (i + 0.5f) * q).toInt()
+            val yt = (top - 6).toInt()
+            val yb = (top + 6).toInt()
+            if (x >= 0 && x < bmp.width && yt >= 0 && yb < bmp.height) {
+                s += abs(lum(bmp.getPixel(x, yb)) - lum(bmp.getPixel(x, yt)))
+                n++
+            }
+        }
+        return if (n == 0) 0.0 else s / n
+    }
+
+    fun locate(blocks: List<TextBlock>, bmp: Bitmap): Board? {
+        val width = bmp.width
+        val height = bmp.height
         val letters = blocks.filter { it.text.length == 1 && it.text[0] in 'a'..'h' }
         val digits = blocks.filter { it.text.length == 1 && it.text[0] in '1'..'8' }
 
@@ -332,40 +363,51 @@ object BoardReader {
         val slope = (last.box.centerX() - first.box.centerX()).toFloat() / dc
         val q = abs(slope)                    // tamanho de uma casa em pixels
         if (q < 30f) return null
-        val whiteBottom = slope > 0           // a..h da esquerda p/ direita = brancas embaixo
+        val whiteBottom = slope > 0
 
-        var leftSum = 0f
+        var sumIn = 0f
+        var sumOut = 0f
         var rowY = 0f
         for (l in row) {
             val f = l.text[0] - 'a'
             val col = if (whiteBottom) f else 7 - f
-            leftSum += l.box.centerX() - (col + LETTER_X) * q
+            sumIn += l.box.centerX() - (col + IN_LETTER_X) * q
+            sumOut += l.box.centerX() - (col + OUT_LETTER_X) * q
             rowY += l.box.centerY()
         }
-        val left = leftSum / row.size
+        val leftIn = sumIn / row.size
+        val leftOut = sumOut / row.size
         rowY /= row.size
 
-        // topo: pelos números da coluna da esquerda; se não achar, pelas letras
+        // coluna de números ao lado do tabuleiro
         var colDigits: List<TextBlock> = emptyList()
         for (anchor in digits) {
             val tol = max(12f, q * 0.3f)
             val group = digits
                 .filter { abs(it.box.centerX() - anchor.box.centerX()) <= tol }
-                .filter { abs(it.box.centerX() - left) < q }
+                .filter { abs(it.box.centerX() - leftOut) < 1.2f * q }
                 .distinctBy { it.text[0] }
             if (group.size > colDigits.size) colDigits = group
         }
-        val top: Float = if (colDigits.size >= 3) {
+
+        fun topFromDigits(factor: Float): Float {
             var s = 0f
             for (d in colDigits) {
                 val n = d.text[0] - '0'
                 val r = if (whiteBottom) 8 - n else n - 1
-                s += d.box.centerY() - (r + DIGIT_Y) * q
+                s += d.box.centerY() - (r + factor) * q
             }
-            s / colDigits.size
-        } else {
-            rowY - (7 + LETTER_Y) * q
+            return s / colDigits.size
         }
+
+        val topIn = if (colDigits.size >= 3) topFromDigits(IN_DIGIT_Y) else rowY - (7 + IN_LETTER_Y) * q
+        val topOut = if (colDigits.size >= 3) topFromDigits(OUT_DIGIT_Y) else rowY - (8 + OUT_LETTER_Y) * q
+
+        val sIn = edgeScore(bmp, leftIn, topIn, q)
+        val sOut = edgeScore(bmp, leftOut, topOut, q)
+        val outside = sOut > sIn
+        val left = if (outside) leftOut else leftIn
+        val top = if (outside) topOut else topIn
 
         val side = q * 8
         if (left < -q || top < -q || left + side > width + q || top + side > height + q) return null
@@ -387,7 +429,6 @@ object BoardReader {
         return dr * dr + dg * dg + db * db < 1200
     }
 
-    // maior sequência de posições com valor >= thr: [início, tamanho]
     private fun longestRun(v: IntArray, thr: Int): IntArray {
         var bestS = 0
         var bestL = 0
@@ -434,7 +475,7 @@ object BoardReader {
             val sx = cx[1] * step
             val side = min(sx, sy)
             if (side < 200 || side > min(bmp.width, bmp.height)) continue
-            if (abs(sx - sy) > side * 0.15f) continue      // tem que ser quase quadrado
+            if (abs(sx - sy) > side * 0.15f) continue
             bestHits = hits
             best = Board(cx[0] * step, ry[0] * step, side, true)
         }
@@ -450,10 +491,17 @@ package com.xadrez.assistente
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import java.io.File
+import java.io.FileOutputStream
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.sqrt
 
+/**
+ * Reconhece as peças comparando com modelos. Os modelos são APRENDIDOS da
+ * própria tela (botão 📷 com a partida na posição inicial), então funciona
+ * com qualquer tema de peças. Ficam salvos em filesDir/pieces.
+ */
 object PieceClassifier {
     private const val N = 32
     private val NAMES = listOf("wp", "wn", "wb", "wr", "wq", "wk", "bp", "bn", "bb", "br", "bq", "bk")
@@ -464,21 +512,28 @@ object PieceClassifier {
     @Synchronized
     fun init(ctx: Context) {
         if (templates.size == NAMES.size) return
+        reload(ctx)
+    }
+
+    @Synchronized
+    fun reload(ctx: Context) {
         templates.clear()
         for (n in NAMES) {
+            var bmp: Bitmap? = null
             try {
-                ctx.assets.open("pieces/$n.png").use { inp ->
-                    val bmp = BitmapFactory.decodeStream(inp)
-                    if (bmp != null) {
-                        val s = Bitmap.createScaledBitmap(bmp, N, N, true)
-                        val px = IntArray(N * N)
-                        s.getPixels(px, 0, N, 0, 0, N, N)
-                        templates.add(Tpl(n, px))
-                    }
-                }
-            } catch (_: Exception) {
-                // peça ausente
+                val f = File(ctx.filesDir, "pieces/$n.png")
+                if (f.exists()) bmp = BitmapFactory.decodeFile(f.absolutePath)
+            } catch (_: Exception) {}
+            if (bmp == null) {
+                try {
+                    ctx.assets.open("pieces/$n.png").use { bmp = BitmapFactory.decodeStream(it) }
+                } catch (_: Exception) {}
             }
+            val b = bmp ?: continue
+            val s = Bitmap.createScaledBitmap(b, N, N, true)
+            val px = IntArray(N * N)
+            s.getPixels(px, 0, N, 0, 0, N, N)
+            templates.add(Tpl(n, px))
         }
     }
 
@@ -496,19 +551,19 @@ object PieceClassifier {
         return (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
     }
 
-    /** Retorna "wp", "bn", ... ou null se a casa estiver vazia. */
-    fun classify(square: Bitmap): String? {
-        if (templates.isEmpty()) return null
+    // cor da casa: bordas esquerda, direita e topo (afastadas das linhas de grade)
+    private fun bgOf(a: IntArray): Int = avg3(a[16 * N + 3], a[16 * N + 28], a[3 * N + 16])
+
+    private fun toPixels(square: Bitmap): IntArray {
         val s = if (square.width == N && square.height == N) square
                 else Bitmap.createScaledBitmap(square, N, N, true)
         val a = IntArray(N * N)
         s.getPixels(a, 0, N, 0, 0, N, N)
+        return a
+    }
 
-        // cor de fundo da casa (bordas esquerda, direita e topo, onde não há peça)
-        val bg = avg3(a[16 * N + 1], a[16 * N + 30], a[1 * N + 16])
+    private fun isEmpty(a: IntArray, bg: Int): Boolean {
         val bgL = lum(bg)
-
-        // casa vazia = região central lisa e parecida com o fundo
         var sum = 0.0
         var sum2 = 0.0
         var diff = 0.0
@@ -524,10 +579,17 @@ object PieceClassifier {
         }
         val mean = sum / cnt
         val std = sqrt(max(0.0, sum2 / cnt - mean * mean))
-        if (std < 8.0 && diff / cnt < 14.0) return null
+        return std < 8.0 && diff / cnt < 14.0
+    }
 
-        // compara com cada modelo: pixels opacos contra a cor da peça,
-        // pixels transparentes contra o fundo (distingue dama de torre etc.)
+    /** Retorna "wp", "bn", ... ou null se a casa estiver vazia. */
+    fun classify(square: Bitmap): String? {
+        if (templates.isEmpty()) return null
+        val a = toPixels(square)
+        val bg = bgOf(a)
+        if (isEmpty(a, bg)) return null
+
+        // pixels opacos do modelo contra a cor da peça, transparentes contra o fundo
         var best: String? = null
         var bestScore = Double.MAX_VALUE
         for (t in templates) {
@@ -548,6 +610,85 @@ object PieceClassifier {
             }
         }
         return best
+    }
+
+    private fun crop(bmp: Bitmap, board: BoardReader.Board, row: Int, col: Int): Bitmap {
+        val q = board.side / 8f
+        val w = q.toInt()
+        val x0 = (board.left + col * q).toInt().coerceIn(0, bmp.width - w)
+        val y0 = (board.top + row * q).toInt().coerceIn(0, bmp.height - w)
+        return Bitmap.createBitmap(bmp, x0, y0, w, w)
+    }
+
+    /**
+     * Aprende os 12 modelos a partir da posição inicial na tela.
+     * Retorna quantas das 64 casas foram reconhecidas certo (64 = perfeito), ou -1 se falhou.
+     */
+    fun calibrate(ctx: Context, bmp: Bitmap, board: BoardReader.Board): Int {
+        val w = (board.side / 8f).toInt()
+        if (w < 8 || w > bmp.width || w > bmp.height) return -1
+
+        // quem está embaixo: o lado com as peças mais claras
+        var topL = 0.0
+        var botL = 0.0
+        for (row in intArrayOf(0, 1, 6, 7)) {
+            for (col in 0..7) {
+                val px = toPixels(crop(bmp, board, row, col))
+                var s = 0.0
+                for (y in 8 until 24) {
+                    for (x in 8 until 24) s += lum(px[y * N + x])
+                }
+                if (row <= 1) topL += s else botL += s
+            }
+        }
+        val whiteBottom = botL >= topL
+
+        // (nome, rank, coluna) de onde tirar cada modelo na posição inicial
+        val sources = listOf(
+            Triple("wr", 1, 0), Triple("wn", 1, 1), Triple("wb", 1, 2),
+            Triple("wq", 1, 3), Triple("wk", 1, 4), Triple("wp", 2, 4),
+            Triple("br", 8, 0), Triple("bn", 8, 1), Triple("bb", 8, 2),
+            Triple("bq", 8, 3), Triple("bk", 8, 4), Triple("bp", 7, 4)
+        )
+        val dir = File(ctx.filesDir, "pieces")
+        dir.mkdirs()
+        for ((name, rank, file) in sources) {
+            val row = if (whiteBottom) 8 - rank else rank - 1
+            val col = if (whiteBottom) file else 7 - file
+            val a = toPixels(crop(bmp, board, row, col))
+            val bg = bgOf(a)
+            val out = IntArray(N * N)
+            for (i in 0 until N * N) {
+                val dr = red(a[i]) - red(bg)
+                val dg = green(a[i]) - green(bg)
+                val db = blue(a[i]) - blue(bg)
+                out[i] = if (dr * dr + dg * dg + db * db > 1200) (a[i] or (0xFF shl 24)) else 0
+            }
+            val tb = Bitmap.createBitmap(N, N, Bitmap.Config.ARGB_8888)
+            tb.setPixels(out, 0, N, 0, 0, N, N)
+            FileOutputStream(File(dir, "$name.png")).use { tb.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        reload(ctx)
+        if (!ready()) return -1
+
+        // autoteste: reconhece as 64 casas da posição inicial?
+        val order = "rnbqkbnr"
+        var ok = 0
+        for (row in 0..7) {
+            for (col in 0..7) {
+                val rank = if (whiteBottom) 8 - row else row + 1
+                val file = if (whiteBottom) col else 7 - col
+                val expected: String? = when (rank) {
+                    1 -> "w" + order[file]
+                    2 -> "wp"
+                    7 -> "bp"
+                    8 -> "b" + order[file]
+                    else -> null
+                }
+                if (classify(crop(bmp, board, row, col)) == expected) ok++
+            }
+        }
+        return ok
     }
 }
 EOF
@@ -782,11 +923,12 @@ class MainActivity : AppCompatActivity() {
 
         val info = TextView(this)
         info.textSize = 16f
-        info.text = "1. No chess.com, ative as coordenadas DENTRO do tabuleiro.\n" +
-            "2. Toque em Iniciar e autorize a captura de tela.\n" +
-            "3. Abra a partida: o pop-up mostra a melhor jogada.\n\n" +
+        info.text = "1. Toque em Iniciar e autorize a captura de tela.\n" +
+            "2. Abra uma partida NOVA no chess.com (posição inicial).\n" +
+            "3. Toque em 📷 no pop-up para o app aprender as suas peças (só uma vez por tema).\n" +
+            "4. Pronto: o pop-up mostra a melhor jogada.\n\n" +
             "Pop-up: toque = reanalisar | 🔄 = trocar de quem é a vez | " +
-            "arraste = mover | segure = fechar"
+            "📷 = calibrar | arraste = mover | segure = fechar"
         layout.addView(info)
 
         val btn = Button(this)
@@ -1009,10 +1151,10 @@ class OverlayService : Service() {
             try {
                 val blocks = ScreenTextReader.read(bmp)
                 if (!PieceClassifier.ready()) {
-                    setText("♟️ peças não baixadas")
+                    setText("♟️ sem calibração: toque 📷 na posição inicial")
                     return@execute
                 }
-                var board = BoardReader.locate(blocks, bmp.width, bmp.height)
+                var board = BoardReader.locate(blocks, bmp)
                 if (board == null) {
                     // plano B: acha pelas cores das casas e deduz o lado pelas peças
                     val byColor = BoardReader.locateByColor(bmp)
@@ -1064,6 +1206,41 @@ class OverlayService : Service() {
         }
     }
 
+    // Aprende as 12 peças a partir da posição inicial que está na tela.
+    private fun calibrate() {
+        val bmp = lastBitmap
+        if (bmp == null) {
+            setText("♟️ sem imagem ainda, aguarde")
+            return
+        }
+        if (!busy.compareAndSet(false, true)) {
+            setText("♟️ ocupado, toque de novo")
+            return
+        }
+        exec.execute {
+            try {
+                setText("♟️ calibrando...")
+                val blocks = ScreenTextReader.read(bmp)
+                val board = BoardReader.locate(blocks, bmp) ?: BoardReader.locateByColor(bmp)
+                if (board == null) {
+                    val l = blocks.count { it.text.length == 1 && it.text[0] in 'a'..'h' }
+                    val d = blocks.count { it.text.length == 1 && it.text[0] in '1'..'8' }
+                    setText("♟️ não achei o tabuleiro (letras $l, números $d)")
+                    return@execute
+                }
+                val score = PieceClassifier.calibrate(applicationContext, bmp, board)
+                lastFen = null
+                retry = true
+                if (score >= 60) setText("♟️ calibrado ✓ ($score/64)")
+                else setText("♟️ calibração fraca ($score/64): use a posição inicial")
+            } catch (ex: Exception) {
+                setText("♟️ erro: " + ex.javaClass.simpleName)
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun showOverlay() {
         val layout = LinearLayout(this)
@@ -1082,8 +1259,14 @@ class OverlayService : Service() {
         btn.textSize = 24f
         btn.setTextColor(0xFFFFFFFF.toInt())
 
+        val cam = TextView(this)
+        cam.text = "   📷"
+        cam.textSize = 24f
+        cam.setTextColor(0xFFFFFFFF.toInt())
+
         layout.addView(txt)
         layout.addView(btn)
+        layout.addView(cam)
 
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -1132,10 +1315,14 @@ class OverlayService : Service() {
                         if (System.currentTimeMillis() - downAt > 900) {
                             stopSelf()                       // toque longo fecha o assistente
                         } else {
-                            if (ev.x >= btn.left) swapTurn = !swapTurn
-                            lastFen = null                   // força recalcular
-                            val b = lastBitmap
-                            if (b != null) analyze(b) else retry = true
+                            if (ev.x >= cam.left) {
+                                calibrate()                  // 📷 aprende as peças da tela
+                            } else {
+                                if (ev.x >= btn.left) swapTurn = !swapTurn
+                                lastFen = null               // força recalcular
+                                val b = lastBitmap
+                                if (b != null) analyze(b) else retry = true
+                            }
                         }
                     }
                     true
