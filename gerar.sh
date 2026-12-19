@@ -290,8 +290,10 @@ EOF
 cat > "$ROOT/src/main/java/com/xadrez/assistente/BoardReader.kt" <<'EOF'
 package com.xadrez.assistente
 
+import android.graphics.Bitmap
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -368,6 +370,75 @@ object BoardReader {
         val side = q * 8
         if (left < -q || top < -q || left + side > width + q || top + side > height + q) return null
         return Board(left.roundToInt(), top.roundToInt(), side.roundToInt(), whiteBottom)
+    }
+
+    // ---------- Plano B: achar o tabuleiro pelas cores das casas ----------
+    private val PALETTES = arrayOf(
+        intArrayOf(238, 238, 210, 118, 150, 86),   // verde (padrão)
+        intArrayOf(240, 217, 181, 181, 136, 99),   // marrom
+        intArrayOf(234, 233, 210, 75, 115, 153),   // azul
+        intArrayOf(222, 227, 230, 140, 162, 173)   // gelo
+    )
+
+    private fun near(c: Int, r: Int, g: Int, b: Int): Boolean {
+        val dr = ((c shr 16) and 0xff) - r
+        val dg = ((c shr 8) and 0xff) - g
+        val db = (c and 0xff) - b
+        return dr * dr + dg * dg + db * db < 1200
+    }
+
+    // maior sequência de posições com valor >= thr: [início, tamanho]
+    private fun longestRun(v: IntArray, thr: Int): IntArray {
+        var bestS = 0
+        var bestL = 0
+        var s = -1
+        for (i in 0..v.size) {
+            val on = i < v.size && v[i] >= thr
+            if (on && s < 0) s = i
+            if (!on && s >= 0) {
+                if (i - s > bestL) { bestL = i - s; bestS = s }
+                s = -1
+            }
+        }
+        return intArrayOf(bestS, bestL)
+    }
+
+    /** whiteBottom vem como true; quem chama corrige com FenBuilder.detectWhiteBottom. */
+    fun locateByColor(bmp: Bitmap): Board? {
+        val step = 4
+        val gw = bmp.width / step
+        val gh = bmp.height / step
+        if (gw < 20 || gh < 20) return null
+        val all = IntArray(bmp.width * bmp.height)
+        bmp.getPixels(all, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        var best: Board? = null
+        var bestHits = 0
+        for (pal in PALETTES) {
+            val rows = IntArray(gh)
+            val cols = IntArray(gw)
+            var hits = 0
+            for (gy in 0 until gh) {
+                for (gx in 0 until gw) {
+                    val c = all[(gy * step) * bmp.width + gx * step]
+                    if (near(c, pal[0], pal[1], pal[2]) || near(c, pal[3], pal[4], pal[5])) {
+                        rows[gy]++
+                        cols[gx]++
+                        hits++
+                    }
+                }
+            }
+            if (hits <= bestHits) continue
+            val ry = longestRun(rows, max(4, rows.max() / 4))
+            val cx = longestRun(cols, max(4, cols.max() / 4))
+            val sy = ry[1] * step
+            val sx = cx[1] * step
+            val side = min(sx, sy)
+            if (side < 200 || side > min(bmp.width, bmp.height)) continue
+            if (abs(sx - sy) > side * 0.15f) continue      // tem que ser quase quadrado
+            bestHits = hits
+            best = Board(cx[0] * step, ry[0] * step, side, true)
+        }
+        return best
     }
 }
 EOF
@@ -488,6 +559,28 @@ package com.xadrez.assistente
 import android.graphics.Bitmap
 
 object FenBuilder {
+    /** Descobre quem está embaixo contando peças brancas em cada metade da tela. */
+    fun detectWhiteBottom(bmp: Bitmap, board: BoardReader.Board): Boolean {
+        val q = board.side / 8f
+        val w = q.toInt()
+        if (w < 8 || w > bmp.width || w > bmp.height) return true
+        var top = 0
+        var bottom = 0
+        for (row in 0..7) {
+            for (col in 0..7) {
+                val x0 = (board.left + col * q).toInt().coerceIn(0, bmp.width - w)
+                val y0 = (board.top + row * q).toInt().coerceIn(0, bmp.height - w)
+                val sq = Bitmap.createBitmap(bmp, x0, y0, w, w)
+                val p = PieceClassifier.classify(sq)
+                if (sq !== bmp) sq.recycle()
+                if (p != null && p[0] == 'w') {
+                    if (row >= 4) bottom++ else top++
+                }
+            }
+        }
+        return bottom >= top
+    }
+
     /** whiteToMove: de quem é a vez. Retorna null se a posição lida for inválida. */
     fun build(bmp: Bitmap, board: BoardReader.Board, whiteToMove: Boolean): String? {
         if (!PieceClassifier.ready()) return null
@@ -915,13 +1008,22 @@ class OverlayService : Service() {
         exec.execute {
             try {
                 val blocks = ScreenTextReader.read(bmp)
-                val board = BoardReader.locate(blocks, bmp.width, bmp.height)
-                if (board == null) {
-                    setText("♟️ tabuleiro não encontrado")
-                    return@execute
-                }
                 if (!PieceClassifier.ready()) {
                     setText("♟️ peças não baixadas")
+                    return@execute
+                }
+                var board = BoardReader.locate(blocks, bmp.width, bmp.height)
+                if (board == null) {
+                    // plano B: acha pelas cores das casas e deduz o lado pelas peças
+                    val byColor = BoardReader.locateByColor(bmp)
+                    if (byColor != null) {
+                        board = byColor.copy(whiteBottom = FenBuilder.detectWhiteBottom(bmp, byColor))
+                    }
+                }
+                if (board == null) {
+                    val l = blocks.count { it.text.length == 1 && it.text[0] in 'a'..'h' }
+                    val d = blocks.count { it.text.length == 1 && it.text[0] in '1'..'8' }
+                    setText("♟️ tabuleiro não encontrado (letras $l, números $d)")
                     return@execute
                 }
                 val whiteToMove = board.whiteBottom != swapTurn
