@@ -88,7 +88,8 @@ android {
         applicationId "com.xadrez.assistente"
         minSdk 26
         targetSdk 34
-        versionCode 1; versionName "1.0"
+        versionCode 1
+        versionName "1.0"
     }
     buildTypes { release { minifyEnabled false } }
     compileOptions {
@@ -96,13 +97,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = '17' }
-    packagingOptions { jniLibs { useLegacyPackaging = true } }
 }
 dependencies {
     implementation 'androidx.core:core-ktx:1.12.0'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.mlkit:text-recognition:16.0.0'
-    // CORRIGIDO: Tasks.await() vem daqui; não confiar só na transitiva
     implementation 'com.google.android.gms:play-services-tasks:18.1.0'
 }
 EOF
@@ -169,12 +168,14 @@ data class TextBlock(val text: String, val box: Rect)
 object ScreenTextReader {
     fun readTextBlocks(bmp: Bitmap): List<TextBlock> {
         val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        return try {
+        try {
             val result = Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)))
-            result.textBlocks.flatMap { it.lines }.map { line ->
+            return result.textBlocks.flatMap { it.lines }.map { line ->
                 TextBlock(line.text.trim(), line.boundingBox ?: Rect())
             }.filter { it.text.isNotEmpty() }
-        } finally { rec.close() }
+        } finally {
+            rec.close()
+        }
     }
 }
 EOF
@@ -196,8 +197,10 @@ object BoardReader {
         if (letters.size < 4 || numbers.size < 4) return null
         val xs = letters.map { it.box.centerX() }.sorted()
         val ys = numbers.map { it.box.centerY() }.sorted()
-        val left = xs.first(); val right = xs.last()
-        val top = ys.first(); val bottom = ys.last()
+        val left = xs.first()
+        val right = xs.last()
+        val top = ys.first()
+        val bottom = ys.last()
         val side = max(right - left, bottom - top)
         if (side < 100) return null
         return Board(left, top, side)
@@ -223,9 +226,14 @@ object PieceClassifier {
         for (n in names) {
             try {
                 ctx.assets.open("pieces/$n.png").use { inp ->
-                    templates[n] = BitmapFactory.decodeStream(inp)
+                    val bmp: Bitmap? = BitmapFactory.decodeStream(inp)
+                    if (bmp != null) {
+                        templates[n] = bmp
+                    }
                 }
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // peça ausente
+            }
         }
     }
 
@@ -237,21 +245,28 @@ object PieceClassifier {
         for ((name, tpl) in templates) {
             val t = Bitmap.createScaledBitmap(tpl, SIZE, SIZE, true)
             val d = diff(sq, t)
-            if (d < bestDiff) { bestDiff = d; best = name }
+            if (d < bestDiff) {
+                bestDiff = d
+                best = name
+            }
         }
         return if (best != null && bestDiff < 3000) best else null
     }
 
     private fun diff(a: Bitmap, t: Bitmap): Double {
-        var sum = 0.0; var count = 0
-        for (y in 0 until SIZE) for (x in 0 until SIZE) {
-            val tp = t.getPixel(x, y)
-            if ((tp ushr 24) < 128) continue
-            val ap = a.getPixel(x, y)
-            val dr = ((ap shr 16) and 0xff) - ((tp shr 16) and 0xff)
-            val dg = ((ap shr 8) and 0xff) - ((tp shr 8) and 0xff)
-            val db = (ap and 0xff) - (tp and 0xff)
-            sum += dr*dr + dg*dg + db*db; count++
+        var sum = 0.0
+        var count = 0
+        for (y in 0 until SIZE) {
+            for (x in 0 until SIZE) {
+                val tp = t.getPixel(x, y)
+                if ((tp ushr 24) < 128) continue
+                val ap = a.getPixel(x, y)
+                val dr = ((ap shr 16) and 0xff) - ((tp shr 16) and 0xff)
+                val dg = ((ap shr 8) and 0xff) - ((tp shr 8) and 0xff)
+                val db = (ap and 0xff) - (tp and 0xff)
+                sum += (dr * dr + dg * dg + db * db).toDouble()
+                count++
+            }
         }
         return if (count > 200) sum / count else Double.MAX_VALUE
     }
@@ -288,12 +303,17 @@ object FenBuilder {
                 val w = q.toInt().coerceAtLeast(1)
                 val sq = Bitmap.createBitmap(bmp, x0, y0, w, w)
                 val p = PieceClassifier.classify(sq)
-                if (p == null) empty++
-                else {
-                    if (empty > 0) { sb.append(empty); empty = 0 }
+                if (p == null) {
+                    empty++
+                } else {
+                    if (empty > 0) {
+                        sb.append(empty)
+                        empty = 0
+                    }
                     val isWhite = p.startsWith("w")
                     val letter = p[1]
-                    sb.append(if (isWhite) letter.uppercaseChar() else letter.lowercaseChar())
+                    if (isWhite) sb.append(letter.uppercaseChar())
+                    else sb.append(letter.lowercaseChar())
                 }
             }
             if (empty > 0) sb.append(empty)
@@ -310,7 +330,11 @@ cat > "$ROOT/src/main/java/com/xadrez/assistente/StockfishEngine.kt" <<'EOF'
 package com.xadrez.assistente
 
 import android.content.Context
-import java.io.*
+import java.io.BufferedReader
+import java.io.BufferedWriter
+import java.io.File
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
 
 class StockfishEngine(private val ctx: Context) {
     private var proc: Process? = null
@@ -321,22 +345,36 @@ class StockfishEngine(private val ctx: Context) {
         val bin = File(ctx.filesDir, "stockfish")
         if (!bin.exists()) {
             try {
-                ctx.assets.open("stockfish/stockfish").use { inp ->
-                    bin.outputStream().use { out -> inp.copyTo(out) }
+                val inp = ctx.assets.open("stockfish/stockfish")
+                try {
+                    val out = bin.outputStream()
+                    try {
+                        inp.copyTo(out)
+                    } finally {
+                        out.close()
+                    }
+                } finally {
+                    inp.close()
                 }
                 bin.setExecutable(true)
-            } catch (e: Exception) { return }
+            } catch (e: Exception) {
+                return
+            }
         }
         try {
             proc = ProcessBuilder(bin.absolutePath).redirectErrorStream(true).start()
             writer = BufferedWriter(OutputStreamWriter(proc!!.outputStream))
             reader = BufferedReader(InputStreamReader(proc!!.inputStream))
-            send("uci"); readUntil("uciok")
+            send("uci")
+            readUntil("uciok")
             send("setoption name Threads value 1")
             send("setoption name Hash value 16")
-            send("isready"); readUntil("readyok")
+            send("isready")
+            readUntil("readyok")
         } catch (e: Exception) {
-            proc = null; writer = null; reader = null
+            proc = null
+            writer = null
+            reader = null
         }
     }
 
@@ -349,16 +387,21 @@ class StockfishEngine(private val ctx: Context) {
     }
 
     private fun send(c: String) {
-        try { writer?.write("$c\n"); writer?.flush() } catch (_: Exception) {}
+        try {
+            writer?.write("$c\n")
+            writer?.flush()
+        } catch (_: Exception) {}
     }
 
     private fun readUntil(tok: String): String? {
-        return try {
+        try {
             while (true) {
                 val l = reader?.readLine() ?: return null
                 if (l.contains(tok)) return l
             }
-        } catch (e: Exception) { null }
+        } catch (e: Exception) {
+            return null
+        }
     }
 
     fun stop() {
@@ -371,6 +414,8 @@ EOF
 cat > "$ROOT/src/main/java/com/xadrez/assistente/MainActivity.kt" <<'EOF'
 package com.xadrez.assistente
 
+import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
@@ -383,15 +428,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
+
     private val projLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
         val data: Intent? = res.data
-        if (res.resultCode == RESULT_OK && data != null) {
-            val i = Intent(this, OverlayService::class.java).apply {
-                putExtra("code", res.resultCode)
-                putExtra("data", data as Parcelable)
-            }
+        if (res.resultCode == Activity.RESULT_OK && data != null) {
+            val i = Intent(this, OverlayService::class.java)
+            i.putExtra("code", res.resultCode)
+            i.putExtra("data", data as Parcelable)
             startForegroundService(i)
             finish()
         }
@@ -399,23 +444,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 100, 40, 40)
-        }
-        layout.addView(Button(this).apply {
-            text = "Iniciar Assistente"
-            setOnClickListener {
-                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")))
-                } else {
-                    val mpm: MediaProjectionManager =
-                        getSystemService(MediaProjectionManager::class.java)
-                    projLauncher.launch(mpm.createScreenCaptureIntent())
-                }
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.VERTICAL
+        layout.setPadding(40, 100, 40, 40)
+
+        val btn = Button(this)
+        btn.text = "Iniciar Assistente"
+        btn.setOnClickListener {
+            if (!Settings.canDrawOverlays(this@MainActivity)) {
+                val i = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(i)
+            } else {
+                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                projLauncher.launch(mpm.createScreenCaptureIntent())
             }
-        })
+        }
+        layout.addView(btn)
         setContentView(layout)
     }
 }
@@ -429,6 +476,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -460,7 +508,6 @@ class OverlayService : Service() {
     private var lastBitmap: Bitmap? = null
     private var manualWhiteBottom: Boolean? = null
 
-    // CORRIGIDO: @Suppress no método (posição válida em Kotlin)
     @Suppress("DEPRECATION")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         createChannel()
@@ -471,31 +518,38 @@ class OverlayService : Service() {
             startForeground(1, notif)
         }
         val code = intent?.getIntExtra("code", -1) ?: -1
-        // CORRIGIDO: usa API antiga (funciona em todas as versões, deprecated em 33+)
         val data: Intent? = intent?.getParcelableExtra("data")
-        if (code != -1 && data != null) startProjection(code, data)
+        if (code != -1 && data != null) {
+            startProjection(code, data)
+        }
         showOverlay()
         PieceClassifier.init(this)
-        exec.execute { engine = StockfishEngine(this).also { it.start() } }
+        exec.execute {
+            val e = StockfishEngine(this)
+            e.start()
+            engine = e
+        }
         return START_STICKY
     }
 
     private fun startProjection(code: Int, data: Intent) {
-        val mpm: MediaProjectionManager = getSystemService(MediaProjectionManager::class.java)
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = mpm.getMediaProjection(code, data)
-        val dm = getSystemService(DisplayManager::class.java)
         val metrics = resources.displayMetrics
-        val w = metrics.widthPixels; val h = metrics.heightPixels
-        imageReader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        val w = metrics.widthPixels
+        val h = metrics.heightPixels
+        val ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+        imageReader = ir
         projection?.createVirtualDisplay(
             "cap", w, h, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            imageReader!!.surface, null, main
+            ir.surface, null, main
         )
-        imageReader?.setOnImageAvailableListener({ r ->
+        ir.setOnImageAvailableListener({ r ->
             val now = System.currentTimeMillis()
             if (now - lastCapture < 1200) {
-                r.acquireLatestImage()?.close(); return@setOnImageAvailableListener
+                r.acquireLatestImage()?.close()
+                return@setOnImageAvailableListener
             }
             lastCapture = now
             val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
@@ -525,63 +579,63 @@ class OverlayService : Service() {
     }
 
     private fun showOverlay() {
-        wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(0xCC000000.toInt())
-            setPadding(24, 16, 24, 16)
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val layout = LinearLayout(this)
+        layout.orientation = LinearLayout.HORIZONTAL
+        layout.setBackgroundColor(0xCC000000.toInt())
+        layout.setPadding(24, 16, 24, 16)
+
+        val txt = TextView(this)
+        txt.text = "♟️ ..."
+        txt.setTextColor(0xFFFFFFFF.toInt())
+        overlayText = txt
+
+        val btn = TextView(this)
+        btn.text = "  🔄"
+        btn.setTextColor(0xFFFFFFFF.toInt())
+        btn.setPadding(16, 0, 0, 0)
+        btn.setOnClickListener {
+            manualWhiteBottom = !(manualWhiteBottom ?: true)
+            lastBitmap?.let { b -> analyze(b) }
         }
-        overlayText = TextView(this).apply {
-            text = "♟️ ..."
-            setTextColor(0xFFFFFFFF.toInt())
-        }
-        val btn = TextView(this).apply {
-            text = "  🔄"
-            setTextColor(0xFFFFFFFF.toInt())
-            setPadding(16, 0, 0, 0)
-            setOnClickListener {
-                manualWhiteBottom = !(manualWhiteBottom ?: true)
-                lastBitmap?.let { bmp -> analyze(bmp) }
-            }
-        }
-        layout.addView(overlayText)
+
+        layout.addView(txt)
         layout.addView(btn)
 
-        val type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            type,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = 40
-            y = 200
-        }
+        )
+        lp.gravity = Gravity.TOP or Gravity.START
+        lp.x = 40
+        lp.y = 200
+
         overlayLayout = layout
         wm?.addView(layout, lp)
     }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm: NotificationManager = getSystemService(NotificationManager::class.java)
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.createNotificationChannel(
                 NotificationChannel("ov", "Assistente", NotificationManager.IMPORTANCE_LOW)
             )
         }
     }
 
+    @Suppress("DEPRECATION")
     private fun buildNotif(): Notification {
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, "ov")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            return Notification.Builder(this, "ov")
                 .setContentTitle("Xadrez Assistente")
                 .setContentText("Ativo")
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
                 .build()
         } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
+            return Notification.Builder(this)
                 .setContentTitle("Xadrez Assistente")
                 .setContentText("Ativo")
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
