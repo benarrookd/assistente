@@ -700,6 +700,10 @@ package com.xadrez.assistente
 import android.graphics.Bitmap
 
 object FenBuilder {
+    // diagnóstico da última leitura (mostrado no pop-up quando a posição falha)
+    @Volatile var reason: String = ""
+    @Volatile var dump: String = ""
+
     /** Descobre quem está embaixo contando peças brancas em cada metade da tela. */
     fun detectWhiteBottom(bmp: Bitmap, board: BoardReader.Board): Boolean {
         val q = board.side / 8f
@@ -743,6 +747,18 @@ object FenBuilder {
             }
         }
 
+        // tabuleiro lido, como texto: maiúscula = branca, minúscula = preta, . = vazia
+        val d = StringBuilder()
+        for (r in 0..7) {
+            for (f in 0..7) {
+                val p = grid[r][f]
+                d.append(if (p == null) '.' else if (p[0] == 'w') p[1].uppercaseChar() else p[1])
+            }
+            if (r < 7) d.append('\n')
+        }
+        dump = d.toString()
+        reason = ""
+
         var wk = 0
         var bk = 0
         val sb = StringBuilder()
@@ -756,7 +772,10 @@ object FenBuilder {
                     if (empty > 0) { sb.append(empty); empty = 0 }
                     val isWhite = p[0] == 'w'
                     val letter = p[1]
-                    if (letter == 'p' && (r == 0 || r == 7)) return null   // peão na última fileira
+                    if (letter == 'p' && (r == 0 || r == 7)) {      // peão na última fileira
+                        reason = "peão na fileira " + (8 - r)
+                        return null
+                    }
                     if (letter == 'k') { if (isWhite) wk++ else bk++ }
                     sb.append(if (isWhite) letter.uppercaseChar() else letter.lowercaseChar())
                 }
@@ -764,7 +783,10 @@ object FenBuilder {
             if (empty > 0) sb.append(empty)
             if (r < 7) sb.append('/')
         }
-        if (wk != 1 || bk != 1) return null
+        if (wk != 1 || bk != 1) {
+            reason = "reis: brancos $wk, pretos $bk"
+            return null
+        }
 
         // roque só se rei e torre estiverem nas casas de origem
         val castle = StringBuilder()
@@ -967,6 +989,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.Image
@@ -998,6 +1021,7 @@ class OverlayService : Service() {
     @Volatile private var engine: StockfishEngine? = null
     @Volatile private var lastBitmap: Bitmap? = null
     @Volatile private var swapTurn = false
+    @Volatile private var cachedBoard: BoardReader.Board? = null
     @Volatile private var dirty = false
     @Volatile private var retry = false
 
@@ -1127,6 +1151,7 @@ class OverlayService : Service() {
         val plane = img.planes[0]
         val pw = plane.rowStride / plane.pixelStride
         val full = Bitmap.createBitmap(pw, img.height, Bitmap.Config.ARGB_8888)
+        plane.buffer.rewind()
         full.copyPixelsFromBuffer(plane.buffer)
         if (pw == img.width) return full
         // remove o preenchimento (padding) do fim de cada linha
@@ -1154,26 +1179,41 @@ class OverlayService : Service() {
                     setText("♟️ sem calibração: toque 📷 na posição inicial")
                     return@execute
                 }
-                var board = BoardReader.locate(blocks, bmp)
-                if (board == null) {
+                val located = BoardReader.locate(blocks, bmp)
+                val cands = ArrayList<BoardReader.Board>()
+                if (located != null) cands.add(located)
+                val cached = cachedBoard
+                if (cached != null && cached != located) cands.add(cached)
+                if (cands.isEmpty()) {
                     // plano B: acha pelas cores das casas e deduz o lado pelas peças
                     val byColor = BoardReader.locateByColor(bmp)
                     if (byColor != null) {
-                        board = byColor.copy(whiteBottom = FenBuilder.detectWhiteBottom(bmp, byColor))
+                        cands.add(byColor.copy(whiteBottom = FenBuilder.detectWhiteBottom(bmp, byColor)))
                     }
                 }
-                if (board == null) {
+                if (cands.isEmpty()) {
                     val l = blocks.count { it.text.length == 1 && it.text[0] in 'a'..'h' }
                     val d = blocks.count { it.text.length == 1 && it.text[0] in '1'..'8' }
                     setText("♟️ tabuleiro não encontrado (letras $l, números $d)")
                     return@execute
                 }
-                val whiteToMove = board.whiteBottom != swapTurn
-                val fen = FenBuilder.build(bmp, board, whiteToMove)
-                if (fen == null) {
-                    setText("♟️ posição não reconhecida")
+                var fen: String? = null
+                var used: BoardReader.Board? = null
+                for (b in cands) {
+                    val f = FenBuilder.build(bmp, b, b.whiteBottom != swapTurn)
+                    if (f != null) {
+                        fen = f
+                        used = b
+                        break
+                    }
+                }
+                if (fen == null || used == null) {
+                    val b0 = cands[0]
+                    setText("♟️ posição não reconhecida\n" + FenBuilder.reason +
+                        "\ntab " + b0.left + "," + b0.top + "," + b0.side + "\n" + FenBuilder.dump)
                     return@execute
                 }
+                cachedBoard = used
                 if (fen == lastFen && lastMove != null) {
                     setText("♟️ " + lastMove)
                     return@execute
@@ -1229,6 +1269,7 @@ class OverlayService : Service() {
                     return@execute
                 }
                 val score = PieceClassifier.calibrate(applicationContext, bmp, board)
+                cachedBoard = board
                 lastFen = null
                 retry = true
                 if (score >= 60) setText("♟️ calibrado ✓ ($score/64)")
@@ -1251,6 +1292,7 @@ class OverlayService : Service() {
         val txt = TextView(this)
         txt.text = "♟️ ... (toque)"
         txt.textSize = 20f
+        txt.typeface = Typeface.MONOSPACE
         txt.setTextColor(0xFFFFFFFF.toInt())
         overlayText = txt
 
