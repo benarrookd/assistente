@@ -6,51 +6,119 @@ ROOT="app"
 rm -rf "$ROOT" build.gradle settings.gradle gradle.properties
 mkdir -p "$ROOT/src/main/java/com/xadrez/assistente"
 mkdir -p "$ROOT/src/main/res/drawable" "$ROOT/src/main/res/values"
-mkdir -p "$ROOT/src/main/assets/pieces" "$ROOT/src/main/assets/stockfish"
+mkdir -p "$ROOT/src/main/assets/pieces"
+mkdir -p "$ROOT/src/main/jniLibs/arm64-v8a"
+
+# ============ 0) CHAVE DE ASSINATURA FIXA ============
+# Com a mesma chave em todo build, o Android aceita atualizar por cima
+# (acaba o erro "assinatura inconsistente"). Só precisa desinstalar o app
+# antigo UMA vez.
+base64 -d > "$ROOT/xadrez.keystore" <<'KSEOF'
+MIIKFAIBAzCCCb4GCSqGSIb3DQEHAaCCCa8EggmrMIIJpzCCBa4GCSqGSIb3DQEHAaCCBZ8EggWb
+MIIFlzCCBZMGCyqGSIb3DQEMCgECoIIFQDCCBTwwZgYJKoZIhvcNAQUNMFkwOAYJKoZIhvcNAQUM
+MCsEFCS0LGzyxXEvJx+aTqnlvppGcvoQAgInEAIBIDAMBggqhkiG9w0CCQUAMB0GCWCGSAFlAwQB
+KgQQO0illLyO7nzZO0eNrcHUwASCBNC/ykJMYJoWBu6jOgq3rrHBC+eXRsAfOsW47Fh6NMuWCCqK
+jvlwxFC3vP4Ki5D6+xGd56kqXn7dBld8Zy85CwUPpf77aWJL1aInrGSHdhNqS5Ze7ByAH1ny9Sba
+2feqC0dZSGoHya8HPStcmTUfIhzvHeMmt6fXmlacKwbWJDKULNCNR6Afpgu673LtWFaLP9HMINNh
+1D91amQL8SPuP7VR9LSsFKDxVMoM4eQc3JPE06D5Ejmjw5+MRgzjN+FRx0b/XqlDkIp9xkQnARV+
+J13FYnmAVFHZJcSqPcwnNwMGO47NHmrQTg1QJGXz77Eo5L6F9tR1GTNu2FdDGy388uqx5KA/KsnJ
+lSlV611LVdjXTFNI14MD0Wo3RjlGB4zHdlTVXI3iC1yms9o+BjXy8AbyEkWQJcYR6z/TRpTDD6R+
+GfpJZw5T+GCn4qdsHYwwU5LBIjGmWQim++R4Js3aUxhlqk94Ni4KhNcHA5ysSy/MsD2XrdPI/Ced
+n6/wvBtUaNTEyDql1P2YdgCXOkuSUBlAd90ynqfT4PNyX08K4XGvMQG/xl/ZViyw95fp09EuHtcM
+RjeHOywQ6iNup1z1E9TzIHYFxjJ+WJ9II2yY7/dMdnubZ2QX7AL7xamSjUesZTcWkbCoxTDYOQKe
+U9KUp1ecJLdO844dCeJncchAcx6OHqTLLJyNMyF9o64yj1mzH/+HuK8Rw2Efqsa78Wqqtdzt7cG3
+rlgvN18dsldID803nVMPUnxY48IUndEimaXgzfytCYZDobJ9pz/uy/Qihfp/Nip+ZBwCwezyk5zA
+e8BMhzW+pELbYlL9aJzamNCfqfPrWeBZJ5rjHNs+bi4ZnAQ1eIjEN8bxjW7tLdzAY9KI91h2sof5
+eHhXzc5FhqysqEQc3E4r3+1nNtRQ3t+IN5N7guHIf0wup1ngxwpUzvEzPG7wDZ5eEaCxgbbAjsTt
+pACCiCuvfEcE5Y7glv0+/IMH/zdBBf6nBYAEcq5YtLtlOqCN5ajW9QiXsPkbbho0Pn62I4naIika
+6To99vVOp3KX8888/HhTny0zRK00gk4AH8yxna+dYpy2Z8+5GWzBTj709lVKXbQnb/eWELz+mT8b
+sO7du41S44IK/giPyMCjr7wbuV6nzDthpVDTEt3zf4AusDHiR2mVR2EwPjxooCNXncCEVE4p2E6r
+MBDd9ALa5L+Y30AvlODZZiweiq1tTSABuIW11OkFnYaZyBWG9x6GoyQZtedsQHVBY0NQ5Nawsmux
+ZXD6YLgnoxK9GLj6N12AlSniUC2BcGusQuLJtM7Mwmj13N1qoGiPU2BseP8v2fwXCJmO1WxSPy/p
+sFN2i5VHCZQTKxZTxtpx0Gw7IZOGAXcAGreyiJEs7ofZx74NKq5rogZ5JwooTzRXK4W0Rsvn9pVM
+79QjgfjqXU9GxW86gfioXeU9HHIL9L56TrU+2mF4b9Vaab3Q9ZFxGB5k9/aLd9q/OLNBEfob6QJf
+L8qbMRcvs4twaFCf44Uazeg4Mn/4tuahl3HZM9Xk3Dc/lvX4uX77J+Jamp0NccK3T0gBxmjL+jxi
+dajt5/tNFvoQImc3fmAgy+9Rr+OIRm2AJk3gRTEvRLAxeR5ys/fRWluWoRKQKthDWUVwRk81C7Dh
+AzFAMBsGCSqGSIb3DQEJFDEOHgwAeABhAGQAcgBlAHowIQYJKoZIhvcNAQkVMRQEElRpbWUgMTc5
+NzY5MjgyMzEzNDCCA/EGCSqGSIb3DQEHBqCCA+IwggPeAgEAMIID1wYJKoZIhvcNAQcBMGYGCSqG
+SIb3DQEFDTBZMDgGCSqGSIb3DQEFDDArBBSE3GssqPFJUjJwuJsPeO2Kz0PX3AICJxACASAwDAYI
+KoZIhvcNAgkFADAdBglghkgBZQMEASoEELTQTsypALZ8zFWLx3ptixyAggNg6tgcHdAnjkywHerh
+uZ472VC4Llm7ArY/0qylqS3TqdDn6Be06RsLTIn9BYw0WjqrZ2lc/k3KUEcjHLZhb8LQ7dNx6ehT
+10x26meaCSOsFSJKj6YdEWKw0+9P+NOjYsoBaVlU/tNbtWHBLbZb4CaxXju0JBEAH8gVt+tj83gs
+M/ljFd3QwTDw6mao0QAY+RqvLff84m84YeyoA1H83B+wJLIyX5fb74GzmnFgoX5nohl6h8ZDvC42
+tZs4qkyr9yKUSNcz3QyMT/snlIuxm27tuxH7v0SdtxP9bhk4eBmCr1Eh+wRrUnrS8/t9K6YxG5qC
+j/LprJ1PcR47PMoo1cvTzv2iFqXF+AazQN8kS+57wk5YOcaQvdiHnJ6RPLLAKTMhWgUzN0kW37Ck
+JDq9dQnjp+kooupC6EpC11gLcFbwRaTZbPkj0fTnQsFzteVTXFznArrx/4YoXAmJT7l1Mt1kUGcN
+N0cNVyvCy0FPzzByK4Jd2i7unqk3flUi4UEZQihawA+MZYSm3C2bwYCvZp9jpKzvajJd66ujyBSk
+UU4hO1dQGiDLGqV1FhMWqea8Jj1gIAlkVgvmR9Jx1TBJNLePagk3rrqmMxX3BBx0nicR+uK/hVpI
+2vFKozUWPVjDJZcJAu4aQC2Y3r7uFiyZFvlaMrWOyfTGtcdaIcfPCMaFS1r5TvQIi5lRnzCF32g3
+VcZFQIHzrhJokO9ueW2PVsvTzBSSVNkqohJRHci6zNCsVllyHd5Tvc30O5haWrj/dAMbvdjeVpSE
+Z/sJCa9tJSq4TqY1SCmZJGHDdlemcfU3AUeQBEikrz0GK3rpQ6d8vnq+6qe0QFAuPpYOuxkOguAK
+5k6nyY82Uq+QBXS3pc2NR4BskDjMaHvh5mD+AOz9xmVegFMFwOwv22SZS1q6GZ0D8/0C7TMC4eai
+MfXZ0hp7EhBZcxK4CDGBDe0+5G+b6G5OCxu7xWmJ/brTRAa49GzBpJ2yTU/Rnw6d/1xETbk9rvyx
+JlBZSrNQD69PLgJ3fJAel0CCLTC3I83II72jOs16GdabAM6KmsT71Nj/bSAxUdG0eyc0bT36GNWD
+5lkDMNjtGinIFSvd3RMj/oqewLrWSxFLHr8yH4bFRDYjLWVLEH2GvNRuX+uE0xofUbuZeo9lME0w
+MTANBglghkgBZQMEAgEFAAQgpJhU2a9/cgZUdQe9BgdEwQ1g9wy8Okz3YDbXGOwK0nUEFAblvM3L
+dg6TZr80mfx0M6gjNix4AgInEA==
+KSEOF
 
 # ============ 1) BAIXAR PEÇAS DO CHESS.COM (tema Neo) ============
 echo "==> Baixando peças do chess.com (tema Neo)..."
-PIECES=(wP wN wB wR wQ wK bP bN bB bR bQ bK)
+PIECES=(wp wn wb wr wq wk bp bn bb br bq bk)
 URLS=(
-    "https://www.chess.com/chess-themes/pieces/neo/150"
     "https://images.chesscomfiles.com/chess-themes/pieces/neo/150"
+    "https://www.chess.com/chess-themes/pieces/neo/150"
 )
 for p in "${PIECES[@]}"; do
-    for u in "${URLS[@]}"; do
-        if curl -sfL --max-time 20 "$u/$p.png" -o "$ROOT/src/main/assets/pieces/$p.png" 2>/dev/null \
-           && [ -s "$ROOT/src/main/assets/pieces/$p.png" ]; then
-            break
-        fi
+    # o chess.com usa nomes minúsculos (wp.png); tenta também com a letra maiúscula
+    UP="${p:0:1}$(echo "${p:1:1}" | tr '[:lower:]' '[:upper:]')"
+    for name in "$p" "$UP"; do
+        for u in "${URLS[@]}"; do
+            if curl -sfL --max-time 20 "$u/$name.png" -o "$ROOT/src/main/assets/pieces/$p.png" 2>/dev/null \
+               && [ -s "$ROOT/src/main/assets/pieces/$p.png" ]; then
+                break 2
+            fi
+            rm -f "$ROOT/src/main/assets/pieces/$p.png"
+        done
     done
 done
-echo "==> Peças: $(ls "$ROOT/src/main/assets/pieces" 2>/dev/null | wc -l)/12"
+NP=$(ls "$ROOT/src/main/assets/pieces" 2>/dev/null | wc -l)
+echo "==> Peças: $NP/12"
+if [ "$NP" -lt 12 ]; then
+    echo "AVISO: faltaram peças! O app vai avisar 'peças não baixadas'."
+fi
 
 # ============ 1b) BAIXAR STOCKFISH (arm64-v8a) ============
+# O binário vai para jniLibs como libstockfish.so: é a única forma de
+# executá-lo no Android 10+ (a pasta de dados do app não permite executar).
 echo "==> Baixando Stockfish (arm64-v8a)..."
 SF_TAR="/tmp/stockfish.tar.gz"
+rm -f "$SF_TAR"
+SF_OK=0
 for SF_URL in \
-    "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64-universal.tar.gz" \
-    "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64.tar.gz"
+    "https://github.com/official-stockfish/Stockfish/releases/latest/download/stockfish-android-arm64-universal.tar.gz"
 do
-    if curl -sfL --max-time 90 "$SF_URL" -o "$SF_TAR"; then
+    if curl -sfL --max-time 300 "$SF_URL" -o "$SF_TAR" && [ -s "$SF_TAR" ]; then
         echo "    baixado de: $SF_URL"
+        rm -rf /tmp/sf_extract && mkdir -p /tmp/sf_extract
+        tar -xzf "$SF_TAR" -C /tmp/sf_extract
+        SF_BIN=$(find /tmp/sf_extract -type f -name 'stockfish-android-*' | head -n1)
+        if [ -z "$SF_BIN" ]; then
+            # plano B: o maior arquivo do pacote é o binário
+            SF_BIN=$(find /tmp/sf_extract -type f -size +1000k -printf '%s %p\n' | sort -rn | head -n1 | cut -d' ' -f2-)
+        fi
+        if [ -n "$SF_BIN" ]; then
+            cp "$SF_BIN" "$ROOT/src/main/jniLibs/arm64-v8a/libstockfish.so"
+            chmod +x "$ROOT/src/main/jniLibs/arm64-v8a/libstockfish.so"
+            echo "==> Stockfish pronto ($(du -h "$SF_BIN" | cut -f1))"
+            SF_OK=1
+        fi
         break
     fi
 done
-
-if [ -s "$SF_TAR" ]; then
-    rm -rf /tmp/sf_extract && mkdir -p /tmp/sf_extract
-    tar -xzf "$SF_TAR" -C /tmp/sf_extract 2>/dev/null || true
-    SF_BIN=$(find /tmp/sf_extract -type f -name 'stockfish*' | head -n1)
-    if [ -n "$SF_BIN" ]; then
-        cp "$SF_BIN" "$ROOT/src/main/assets/stockfish/stockfish"
-        chmod +x "$ROOT/src/main/assets/stockfish/stockfish"
-        echo "==> Stockfish pronto ($(du -h "$SF_BIN" | cut -f1))"
-    else
-        echo "AVISO: binário não encontrado dentro do tar"
-    fi
-else
-    echo "AVISO: download do Stockfish falhou — app roda sem sugestões"
+rm -rf /tmp/sf_extract "$SF_TAR"
+if [ "$SF_OK" -ne 1 ]; then
+    echo "ERRO: não consegui o Stockfish. O app vai abrir, mas sem sugestões de jogada."
 fi
 
 # ============ 2) ARQUIVOS GRADLE ============
@@ -73,7 +141,7 @@ EOF
 
 cat > gradle.properties <<'EOF'
 android.useAndroidX=true
-org.gradle.jvmargs=-Xmx2g
+org.gradle.jvmargs=-Xmx3g
 EOF
 
 cat > "$ROOT/build.gradle" <<'EOF'
@@ -88,10 +156,24 @@ android {
         applicationId "com.xadrez.assistente"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0"
+        versionCode 2
+        versionName "2.0"
+        ndk { abiFilters 'arm64-v8a' }
     }
-    buildTypes { release { minifyEnabled false } }
+    signingConfigs {
+        debug {
+            storeFile file("xadrez.keystore")
+            storePassword "android"
+            keyAlias "xadrez"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug { signingConfig signingConfigs.debug }
+        release { minifyEnabled false }
+    }
+    // extrai libstockfish.so para o disco, para poder executá-lo
+    packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -113,8 +195,10 @@ cat > "$ROOT/src/main/AndroidManifest.xml" <<'EOF'
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:allowBackup="true"
+        android:largeHeap="true"
         android:icon="@drawable/ic_launcher"
         android:label="Xadrez Assistente"
         android:theme="@style/Theme.AppCompat.Light.NoActionBar">
@@ -161,21 +245,43 @@ import android.graphics.Rect
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 
 data class TextBlock(val text: String, val box: Rect)
 
 object ScreenTextReader {
-    fun readTextBlocks(bmp: Bitmap): List<TextBlock> {
-        val rec = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
-        try {
-            val result = Tasks.await(rec.process(InputImage.fromBitmap(bmp, 0)))
-            return result.textBlocks.flatMap { it.lines }.map { line ->
-                TextBlock(line.text.trim(), line.boundingBox ?: Rect())
-            }.filter { it.text.isNotEmpty() }
-        } finally {
-            rec.close()
+    private var rec: TextRecognizer? = null
+
+    @Synchronized
+    private fun recognizer(): TextRecognizer {
+        val cur = rec
+        if (cur != null) return cur
+        val novo = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        rec = novo
+        return novo
+    }
+
+    // Deve ser chamado fora da thread principal.
+    fun read(bmp: Bitmap): List<TextBlock> {
+        val result = Tasks.await(recognizer().process(InputImage.fromBitmap(bmp, 0)))
+        val out = ArrayList<TextBlock>()
+        for (block in result.textBlocks) {
+            for (line in block.lines) {
+                for (el in line.elements) {
+                    val b = el.boundingBox ?: continue
+                    val t = el.text.trim()
+                    if (t.isNotEmpty()) out.add(TextBlock(t, b))
+                }
+            }
         }
+        return out
+    }
+
+    @Synchronized
+    fun close() {
+        try { rec?.close() } catch (_: Exception) {}
+        rec = null
     }
 }
 EOF
@@ -184,26 +290,84 @@ EOF
 cat > "$ROOT/src/main/java/com/xadrez/assistente/BoardReader.kt" <<'EOF'
 package com.xadrez.assistente
 
-import android.graphics.Bitmap
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
+/**
+ * Localiza o tabuleiro pelas coordenadas (a-h e 1-8) que o chess.com desenha
+ * DENTRO do tabuleiro: letras no canto inferior direito da última linha e
+ * números no canto superior esquerdo da primeira coluna.
+ * (No chess.com: Configurações > Tabuleiro > Coordenadas > "Dentro".)
+ */
 object BoardReader {
-    data class Board(val left: Int, val top: Int, val side: Int)
+    data class Board(val left: Int, val top: Int, val side: Int, val whiteBottom: Boolean)
 
-    fun locate(bmp: Bitmap): Board? {
-        val blocks = ScreenTextReader.readTextBlocks(bmp)
+    private const val LETTER_X = 0.86f  // centro da letra, em frações da casa
+    private const val LETTER_Y = 0.86f
+    private const val DIGIT_Y = 0.14f
+
+    fun locate(blocks: List<TextBlock>, width: Int, height: Int): Board? {
         val letters = blocks.filter { it.text.length == 1 && it.text[0] in 'a'..'h' }
-        val numbers = blocks.filter { it.text.length == 1 && it.text[0] in '1'..'8' }
-        if (letters.size < 4 || numbers.size < 4) return null
-        val xs = letters.map { it.box.centerX() }.sorted()
-        val ys = numbers.map { it.box.centerY() }.sorted()
-        val left = xs.first()
-        val right = xs.last()
-        val top = ys.first()
-        val bottom = ys.last()
-        val side = max(right - left, bottom - top)
-        if (side < 100) return null
-        return Board(left, top, side)
+        val digits = blocks.filter { it.text.length == 1 && it.text[0] in '1'..'8' }
+
+        // linha de letras com mais letras distintas
+        var row: List<TextBlock> = emptyList()
+        for (anchor in letters) {
+            val tol = max(10, anchor.box.height())
+            val group = letters
+                .filter { abs(it.box.centerY() - anchor.box.centerY()) <= tol }
+                .distinctBy { it.text[0] }
+            if (group.size > row.size) row = group
+        }
+        if (row.size < 3) return null
+
+        val sorted = row.sortedBy { it.text[0] }
+        val first = sorted.first()
+        val last = sorted.last()
+        val dc = last.text[0] - first.text[0]
+        if (dc == 0) return null
+        val slope = (last.box.centerX() - first.box.centerX()).toFloat() / dc
+        val q = abs(slope)                    // tamanho de uma casa em pixels
+        if (q < 30f) return null
+        val whiteBottom = slope > 0           // a..h da esquerda p/ direita = brancas embaixo
+
+        var leftSum = 0f
+        var rowY = 0f
+        for (l in row) {
+            val f = l.text[0] - 'a'
+            val col = if (whiteBottom) f else 7 - f
+            leftSum += l.box.centerX() - (col + LETTER_X) * q
+            rowY += l.box.centerY()
+        }
+        val left = leftSum / row.size
+        rowY /= row.size
+
+        // topo: pelos números da coluna da esquerda; se não achar, pelas letras
+        var colDigits: List<TextBlock> = emptyList()
+        for (anchor in digits) {
+            val tol = max(12f, q * 0.3f)
+            val group = digits
+                .filter { abs(it.box.centerX() - anchor.box.centerX()) <= tol }
+                .filter { abs(it.box.centerX() - left) < q }
+                .distinctBy { it.text[0] }
+            if (group.size > colDigits.size) colDigits = group
+        }
+        val top: Float = if (colDigits.size >= 3) {
+            var s = 0f
+            for (d in colDigits) {
+                val n = d.text[0] - '0'
+                val r = if (whiteBottom) 8 - n else n - 1
+                s += d.box.centerY() - (r + DIGIT_Y) * q
+            }
+            s / colDigits.size
+        } else {
+            rowY - (7 + LETTER_Y) * q
+        }
+
+        val side = q * 8
+        if (left < -q || top < -q || left + side > width + q || top + side > height + q) return null
+        return Board(left.roundToInt(), top.roundToInt(), side.roundToInt(), whiteBottom)
     }
 }
 EOF
@@ -215,20 +379,30 @@ package com.xadrez.assistente
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.sqrt
 
 object PieceClassifier {
-    private val templates = mutableMapOf<String, Bitmap>()
-    private const val SIZE = 64
+    private const val N = 32
+    private val NAMES = listOf("wp", "wn", "wb", "wr", "wq", "wk", "bp", "bn", "bb", "br", "bq", "bk")
 
+    private class Tpl(val name: String, val px: IntArray)
+    private val templates = ArrayList<Tpl>()
+
+    @Synchronized
     fun init(ctx: Context) {
-        if (templates.isNotEmpty()) return
-        val names = listOf("wP","wN","wB","wR","wQ","wK","bP","bN","bB","bR","bQ","bK")
-        for (n in names) {
+        if (templates.size == NAMES.size) return
+        templates.clear()
+        for (n in NAMES) {
             try {
                 ctx.assets.open("pieces/$n.png").use { inp ->
-                    val bmp: Bitmap? = BitmapFactory.decodeStream(inp)
+                    val bmp = BitmapFactory.decodeStream(inp)
                     if (bmp != null) {
-                        templates[n] = bmp
+                        val s = Bitmap.createScaledBitmap(bmp, N, N, true)
+                        val px = IntArray(N * N)
+                        s.getPixels(px, 0, N, 0, 0, N, N)
+                        templates.add(Tpl(n, px))
                     }
                 }
             } catch (_: Exception) {
@@ -237,38 +411,72 @@ object PieceClassifier {
         }
     }
 
-    fun classify(square: Bitmap): String? {
-        if (templates.isEmpty()) return null
-        val sq = Bitmap.createScaledBitmap(square, SIZE, SIZE, true)
-        var best: String? = null
-        var bestDiff = Double.MAX_VALUE
-        for ((name, tpl) in templates) {
-            val t = Bitmap.createScaledBitmap(tpl, SIZE, SIZE, true)
-            val d = diff(sq, t)
-            if (d < bestDiff) {
-                bestDiff = d
-                best = name
-            }
-        }
-        return if (best != null && bestDiff < 3000) best else null
+    fun ready(): Boolean = templates.size == NAMES.size
+
+    private fun red(c: Int) = (c shr 16) and 0xff
+    private fun green(c: Int) = (c shr 8) and 0xff
+    private fun blue(c: Int) = c and 0xff
+    private fun lum(c: Int): Double = (red(c) * 299 + green(c) * 587 + blue(c) * 114) / 1000.0
+
+    private fun avg3(p: Int, q: Int, r: Int): Int {
+        val rr = (red(p) + red(q) + red(r)) / 3
+        val gg = (green(p) + green(q) + green(r)) / 3
+        val bb = (blue(p) + blue(q) + blue(r)) / 3
+        return (0xFF shl 24) or (rr shl 16) or (gg shl 8) or bb
     }
 
-    private fun diff(a: Bitmap, t: Bitmap): Double {
+    /** Retorna "wp", "bn", ... ou null se a casa estiver vazia. */
+    fun classify(square: Bitmap): String? {
+        if (templates.isEmpty()) return null
+        val s = if (square.width == N && square.height == N) square
+                else Bitmap.createScaledBitmap(square, N, N, true)
+        val a = IntArray(N * N)
+        s.getPixels(a, 0, N, 0, 0, N, N)
+
+        // cor de fundo da casa (bordas esquerda, direita e topo, onde não há peça)
+        val bg = avg3(a[16 * N + 1], a[16 * N + 30], a[1 * N + 16])
+        val bgL = lum(bg)
+
+        // casa vazia = região central lisa e parecida com o fundo
         var sum = 0.0
-        var count = 0
-        for (y in 0 until SIZE) {
-            for (x in 0 until SIZE) {
-                val tp = t.getPixel(x, y)
-                if ((tp ushr 24) < 128) continue
-                val ap = a.getPixel(x, y)
-                val dr = ((ap shr 16) and 0xff) - ((tp shr 16) and 0xff)
-                val dg = ((ap shr 8) and 0xff) - ((tp shr 8) and 0xff)
-                val db = (ap and 0xff) - (tp and 0xff)
-                sum += (dr * dr + dg * dg + db * db).toDouble()
-                count++
+        var sum2 = 0.0
+        var diff = 0.0
+        var cnt = 0
+        for (y in 8 until 24) {
+            for (x in 8 until 24) {
+                val l = lum(a[y * N + x])
+                sum += l
+                sum2 += l * l
+                diff += abs(l - bgL)
+                cnt++
             }
         }
-        return if (count > 200) sum / count else Double.MAX_VALUE
+        val mean = sum / cnt
+        val std = sqrt(max(0.0, sum2 / cnt - mean * mean))
+        if (std < 8.0 && diff / cnt < 14.0) return null
+
+        // compara com cada modelo: pixels opacos contra a cor da peça,
+        // pixels transparentes contra o fundo (distingue dama de torre etc.)
+        var best: String? = null
+        var bestScore = Double.MAX_VALUE
+        for (t in templates) {
+            var total = 0L
+            for (i in 0 until N * N) {
+                val tp = t.px[i]
+                val ref = if ((tp ushr 24) >= 128) tp else bg
+                val ap = a[i]
+                val dr = red(ap) - red(ref)
+                val dg = green(ap) - green(ref)
+                val db = blue(ap) - blue(ref)
+                total += (dr * dr + dg * dg + db * db).toLong()
+            }
+            val score = total.toDouble() / (N * N)
+            if (score < bestScore) {
+                bestScore = score
+                best = t.name
+            }
+        }
+        return best
     }
 }
 EOF
@@ -280,47 +488,63 @@ package com.xadrez.assistente
 import android.graphics.Bitmap
 
 object FenBuilder {
-    fun detectWhiteBottom(bmp: Bitmap, board: BoardReader.Board): Boolean {
-        val blocks = ScreenTextReader.readTextBlocks(bmp)
-        val one = blocks.find { it.text == "1" }
-        val eight = blocks.find { it.text == "8" }
-        val midY = board.top + board.side / 2f
-        if (one != null) return one.box.centerY() > midY
-        if (eight != null) return eight.box.centerY() < midY
-        return true
-    }
-
-    fun build(bmp: Bitmap, board: BoardReader.Board, whiteBottom: Boolean): String {
+    /** whiteToMove: de quem é a vez. Retorna null se a posição lida for inválida. */
+    fun build(bmp: Bitmap, board: BoardReader.Board, whiteToMove: Boolean): String? {
+        if (!PieceClassifier.ready()) return null
         val q = board.side / 8f
-        val sb = StringBuilder()
+        val w = q.toInt()
+        if (w < 8 || w > bmp.width || w > bmp.height) return null
+
+        // grid[linhaFEN][colunaFEN]; linhaFEN 0 = 8ª fileira
+        val grid = Array(8) { arrayOfNulls<String>(8) }
         for (fenRank in 0..7) {
-            var empty = 0
             for (fenFile in 0..7) {
-                val screenRow = if (whiteBottom) fenRank else 7 - fenRank
-                val screenCol = if (whiteBottom) fenFile else 7 - fenFile
-                val x0 = (board.left + screenCol * q).toInt()
-                val y0 = (board.top + screenRow * q).toInt()
-                val w = q.toInt().coerceAtLeast(1)
+                val screenRow = if (board.whiteBottom) fenRank else 7 - fenRank
+                val screenCol = if (board.whiteBottom) fenFile else 7 - fenFile
+                val x0 = (board.left + screenCol * q).toInt().coerceIn(0, bmp.width - w)
+                val y0 = (board.top + screenRow * q).toInt().coerceIn(0, bmp.height - w)
                 val sq = Bitmap.createBitmap(bmp, x0, y0, w, w)
-                val p = PieceClassifier.classify(sq)
+                grid[fenRank][fenFile] = PieceClassifier.classify(sq)
+                if (sq !== bmp) sq.recycle()
+            }
+        }
+
+        var wk = 0
+        var bk = 0
+        val sb = StringBuilder()
+        for (r in 0..7) {
+            var empty = 0
+            for (f in 0..7) {
+                val p = grid[r][f]
                 if (p == null) {
                     empty++
                 } else {
-                    if (empty > 0) {
-                        sb.append(empty)
-                        empty = 0
-                    }
-                    val isWhite = p.startsWith("w")
+                    if (empty > 0) { sb.append(empty); empty = 0 }
+                    val isWhite = p[0] == 'w'
                     val letter = p[1]
-                    if (isWhite) sb.append(letter.uppercaseChar())
-                    else sb.append(letter.lowercaseChar())
+                    if (letter == 'p' && (r == 0 || r == 7)) return null   // peão na última fileira
+                    if (letter == 'k') { if (isWhite) wk++ else bk++ }
+                    sb.append(if (isWhite) letter.uppercaseChar() else letter.lowercaseChar())
                 }
             }
             if (empty > 0) sb.append(empty)
-            if (fenRank < 7) sb.append('/')
+            if (r < 7) sb.append('/')
         }
-        val turn = if (whiteBottom) "w" else "b"
-        return "$sb $turn KQkq - 0 1"
+        if (wk != 1 || bk != 1) return null
+
+        // roque só se rei e torre estiverem nas casas de origem
+        val castle = StringBuilder()
+        if (grid[7][4] == "wk") {
+            if (grid[7][7] == "wr") castle.append('K')
+            if (grid[7][0] == "wr") castle.append('Q')
+        }
+        if (grid[0][4] == "bk") {
+            if (grid[0][7] == "br") castle.append('k')
+            if (grid[0][0] == "br") castle.append('q')
+        }
+        val c = if (castle.isEmpty()) "-" else castle.toString()
+        val turn = if (whiteToMove) "w" else "b"
+        return "$sb $turn $c - 0 1"
     }
 }
 EOF
@@ -341,49 +565,45 @@ class StockfishEngine(private val ctx: Context) {
     private var writer: BufferedWriter? = null
     private var reader: BufferedReader? = null
 
+    @Volatile var error: String? = null
+
     fun start() {
-        val bin = File(ctx.filesDir, "stockfish")
+        // O binário vem empacotado como libstockfish.so e é extraído pelo Android
+        // em nativeLibraryDir, o único lugar de onde o Android 10+ deixa executar.
+        val bin = File(ctx.applicationInfo.nativeLibraryDir, "libstockfish.so")
         if (!bin.exists()) {
-            try {
-                val inp = ctx.assets.open("stockfish/stockfish")
-                try {
-                    val out = bin.outputStream()
-                    try {
-                        inp.copyTo(out)
-                    } finally {
-                        out.close()
-                    }
-                } finally {
-                    inp.close()
-                }
-                bin.setExecutable(true)
-            } catch (e: Exception) {
-                return
-            }
+            error = "Stockfish ausente"
+            return
         }
         try {
-            proc = ProcessBuilder(bin.absolutePath).redirectErrorStream(true).start()
-            writer = BufferedWriter(OutputStreamWriter(proc!!.outputStream))
-            reader = BufferedReader(InputStreamReader(proc!!.inputStream))
+            bin.setExecutable(true)
+            val p = ProcessBuilder(bin.absolutePath).redirectErrorStream(true).start()
+            proc = p
+            writer = BufferedWriter(OutputStreamWriter(p.outputStream))
+            reader = BufferedReader(InputStreamReader(p.inputStream))
             send("uci")
-            readUntil("uciok")
-            send("setoption name Threads value 1")
-            send("setoption name Hash value 16")
+            if (readUntil("uciok") == null) throw RuntimeException("sem resposta")
+            send("setoption name Threads value 2")
+            send("setoption name Hash value 32")
             send("isready")
-            readUntil("readyok")
+            if (readUntil("readyok") == null) throw RuntimeException("sem resposta")
         } catch (e: Exception) {
+            error = "falha ao iniciar"
+            try { proc?.destroy() } catch (_: Exception) {}
             proc = null
             writer = null
             reader = null
         }
     }
 
-    fun bestMove(fen: String, depth: Int = 12): String? {
+    @Synchronized
+    fun bestMove(fen: String, moveTimeMs: Int = 900): String? {
         if (proc == null) return null
         send("position fen $fen")
-        send("go depth $depth")
+        send("go movetime $moveTimeMs")
         val line = readUntil("bestmove") ?: return null
-        return line.split(" ").getOrNull(1)
+        val mv = line.trim().split(" ").getOrNull(1) ?: return null
+        return if (mv == "(none)" || mv == "0000") null else mv
     }
 
     private fun send(c: String) {
@@ -397,7 +617,7 @@ class StockfishEngine(private val ctx: Context) {
         try {
             while (true) {
                 val l = reader?.readLine() ?: return null
-                if (l.contains(tok)) return l
+                if (l.startsWith(tok)) return l
             }
         } catch (e: Exception) {
             return null
@@ -405,7 +625,9 @@ class StockfishEngine(private val ctx: Context) {
     }
 
     fun stop() {
+        send("quit")
         try { proc?.destroy() } catch (_: Exception) {}
+        proc = null
     }
 }
 EOF
@@ -414,20 +636,28 @@ EOF
 cat > "$ROOT/src/main/java/com/xadrez/assistente/MainActivity.kt" <<'EOF'
 package com.xadrez.assistente
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.os.Parcelable
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
+
+    private val notifLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
 
     private val projLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -436,22 +666,41 @@ class MainActivity : AppCompatActivity() {
         if (res.resultCode == Activity.RESULT_OK && data != null) {
             val i = Intent(this, OverlayService::class.java)
             i.putExtra("code", res.resultCode)
-            i.putExtra("data", data as Parcelable)
+            i.putExtra("data", data)
             startForegroundService(i)
             finish()
+        } else {
+            Toast.makeText(this, "Permissão de captura de tela negada", Toast.LENGTH_LONG).show()
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.VERTICAL
         layout.setPadding(40, 100, 40, 40)
+
+        val info = TextView(this)
+        info.textSize = 16f
+        info.text = "1. No chess.com, ative as coordenadas DENTRO do tabuleiro.\n" +
+            "2. Toque em Iniciar e autorize a captura de tela.\n" +
+            "3. Abra a partida: o pop-up mostra a melhor jogada.\n\n" +
+            "Pop-up: toque = reanalisar | 🔄 = trocar de quem é a vez | " +
+            "arraste = mover | segure = fechar"
+        layout.addView(info)
 
         val btn = Button(this)
         btn.text = "Iniciar Assistente"
         btn.setOnClickListener {
             if (!Settings.canDrawOverlays(this@MainActivity)) {
+                Toast.makeText(this, "Permita 'Sobrepor a outros apps' e toque em Iniciar de novo", Toast.LENGTH_LONG).show()
                 val i = Intent(
                     Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                     Uri.parse("package:$packageName")
@@ -472,6 +721,8 @@ EOF
 cat > "$ROOT/src/main/java/com/xadrez/assistente/OverlayService.kt" <<'EOF'
 package com.xadrez.assistente
 
+import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -482,6 +733,8 @@ import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
 import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -489,27 +742,62 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class OverlayService : Service() {
     private var wm: WindowManager? = null
     private var overlayLayout: LinearLayout? = null
     private var overlayText: TextView? = null
     private var projection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
-    private var engine: StockfishEngine? = null
+    private var heldImage: Image? = null
+
+    @Volatile private var engine: StockfishEngine? = null
+    @Volatile private var lastBitmap: Bitmap? = null
+    @Volatile private var swapTurn = false
+    @Volatile private var dirty = false
+    @Volatile private var retry = false
+
     private val exec = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private var lastCapture = 0L
-    private var lastBitmap: Bitmap? = null
-    private var manualWhiteBottom: Boolean? = null
+    private val busy = AtomicBoolean(false)
 
-    @Suppress("DEPRECATION")
+    private var lastFen: String? = null
+    private var lastMove: String? = null
+    private var started = false
+    private var destroyed = false
+
+    // Converte o último quadro capturado em Bitmap e analisa (no máximo a cada ~1s).
+    private val ticker = object : Runnable {
+        override fun run() {
+            if (destroyed) return
+            try {
+                if ((dirty || retry) && !busy.get()) {
+                    val img = heldImage
+                    if (img != null) {
+                        dirty = false
+                        retry = false
+                        val bmp = imageToBitmap(img)
+                        lastBitmap = bmp
+                        analyze(bmp)
+                    }
+                }
+            } catch (_: Exception) {}
+            main.postDelayed(this, 1000)
+        }
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (started) return START_NOT_STICKY
+
         createChannel()
         val notif = buildNotif()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -517,87 +805,180 @@ class OverlayService : Service() {
         } else {
             startForeground(1, notif)
         }
-        val code = intent?.getIntExtra("code", -1) ?: -1
-        val data: Intent? = intent?.getParcelableExtra("data")
-        if (code != -1 && data != null) {
-            startProjection(code, data)
+
+        // ATENÇÃO: RESULT_OK vale -1, então o valor padrão não pode ser -1
+        val code = intent?.getIntExtra("code", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
+        val data: Intent? = getDataExtra(intent)
+        if (code != Activity.RESULT_OK || data == null) {
+            stopSelf()
+            return START_NOT_STICKY
         }
+        started = true
+
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         showOverlay()
-        PieceClassifier.init(this)
-        exec.execute {
-            val e = StockfishEngine(this)
+        PieceClassifier.init(applicationContext)
+        startProjection(code, data)
+
+        Thread {
+            val e = StockfishEngine(applicationContext)
             e.start()
             engine = e
+            retry = true
+        }.start()
+
+        main.postDelayed(ticker, 1000)
+        return START_NOT_STICKY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun getDataExtra(intent: Intent?): Intent? {
+        if (intent == null) return null
+        return if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra("data", Intent::class.java)
+        else intent.getParcelableExtra("data")
+    }
+
+    @Suppress("DEPRECATION")
+    private fun screenSize(): Pair<Int, Int> {
+        val w = wm!!
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = w.currentWindowMetrics.bounds
+            Pair(b.width(), b.height())
+        } else {
+            val m = DisplayMetrics()
+            w.defaultDisplay.getRealMetrics(m)
+            Pair(m.widthPixels, m.heightPixels)
         }
-        return START_STICKY
     }
 
     private fun startProjection(code: Int, data: Intent) {
-        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projection = mpm.getMediaProjection(code, data)
-        val metrics = resources.displayMetrics
-        val w = metrics.widthPixels
-        val h = metrics.heightPixels
-        val ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
-        imageReader = ir
-        projection?.createVirtualDisplay(
-            "cap", w, h, metrics.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-            ir.surface, null, main
-        )
-        ir.setOnImageAvailableListener({ r ->
-            val now = System.currentTimeMillis()
-            if (now - lastCapture < 1200) {
-                r.acquireLatestImage()?.close()
-                return@setOnImageAvailableListener
-            }
-            lastCapture = now
-            val img = r.acquireLatestImage() ?: return@setOnImageAvailableListener
-            val plane = img.planes[0]
-            val bmp = Bitmap.createBitmap(
-                plane.rowStride / plane.pixelStride,
-                img.height,
-                Bitmap.Config.ARGB_8888
-            )
-            bmp.copyPixelsFromBuffer(plane.buffer)
-            img.close()
-            lastBitmap = bmp
-            analyze(bmp)
-        }, main)
-    }
+        try {
+            val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            val p = mpm.getMediaProjection(code, data)
+            projection = p
+            // Android 14+ exige registrar o callback antes de criar o display virtual
+            p.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    main.post { stopSelf() }
+                }
+            }, main)
 
-    private fun analyze(bmp: Bitmap) {
-        exec.execute {
-            try {
-                val board = BoardReader.locate(bmp) ?: return@execute
-                val whiteBottom = manualWhiteBottom ?: FenBuilder.detectWhiteBottom(bmp, board)
-                val fen = FenBuilder.build(bmp, board, whiteBottom)
-                val move = engine?.bestMove(fen, 12) ?: "?"
-                main.post { overlayText?.text = "♟️ $move" }
-            } catch (_: Exception) {}
+            val (w, h) = screenSize()
+            val dpi = resources.displayMetrics.densityDpi
+            val ir = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
+            imageReader = ir
+            virtualDisplay = p.createVirtualDisplay(
+                "xadrez-cap", w, h, dpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                ir.surface, null, main
+            )
+            // Guarda sempre o quadro mais recente (o ImageReader só entrega quando a tela muda)
+            ir.setOnImageAvailableListener({ r ->
+                try {
+                    val img = r.acquireLatestImage()
+                    if (img != null) {
+                        heldImage?.close()
+                        heldImage = img
+                        dirty = true
+                    }
+                } catch (_: Exception) {}
+            }, main)
+        } catch (e: Exception) {
+            setText("♟️ erro na captura")
         }
     }
 
+    private fun imageToBitmap(img: Image): Bitmap {
+        val plane = img.planes[0]
+        val pw = plane.rowStride / plane.pixelStride
+        val full = Bitmap.createBitmap(pw, img.height, Bitmap.Config.ARGB_8888)
+        full.copyPixelsFromBuffer(plane.buffer)
+        if (pw == img.width) return full
+        // remove o preenchimento (padding) do fim de cada linha
+        val cropped = Bitmap.createBitmap(full, 0, 0, img.width, img.height)
+        full.recycle()
+        return cropped
+    }
+
+    private fun setText(s: String) {
+        main.post { overlayText?.text = s }
+    }
+
+    private fun pretty(m: String): String {
+        if (m.length < 4) return m
+        val promo = if (m.length > 4) "=" + m[4].uppercaseChar() else ""
+        return m.substring(0, 2) + " → " + m.substring(2, 4) + promo
+    }
+
+    private fun analyze(bmp: Bitmap) {
+        if (!busy.compareAndSet(false, true)) return
+        exec.execute {
+            try {
+                val blocks = ScreenTextReader.read(bmp)
+                val board = BoardReader.locate(blocks, bmp.width, bmp.height)
+                if (board == null) {
+                    setText("♟️ tabuleiro não encontrado")
+                    return@execute
+                }
+                if (!PieceClassifier.ready()) {
+                    setText("♟️ peças não baixadas")
+                    return@execute
+                }
+                val whiteToMove = board.whiteBottom != swapTurn
+                val fen = FenBuilder.build(bmp, board, whiteToMove)
+                if (fen == null) {
+                    setText("♟️ posição não reconhecida")
+                    return@execute
+                }
+                if (fen == lastFen && lastMove != null) {
+                    setText("♟️ " + lastMove)
+                    return@execute
+                }
+                val e = engine
+                if (e == null) {
+                    setText("♟️ carregando motor...")
+                    retry = true
+                    return@execute
+                }
+                val err = e.error
+                if (err != null) {
+                    setText("♟️ motor: $err")
+                    return@execute
+                }
+                val mv = e.bestMove(fen)
+                if (mv == null) {
+                    setText("♟️ sem jogada")
+                } else {
+                    val txt = pretty(mv)
+                    lastFen = fen
+                    lastMove = txt
+                    setText("♟️ $txt")
+                }
+            } catch (ex: Exception) {
+                setText("♟️ erro: " + ex.javaClass.simpleName)
+            } finally {
+                busy.set(false)
+            }
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
     private fun showOverlay() {
-        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val layout = LinearLayout(this)
         layout.orientation = LinearLayout.HORIZONTAL
-        layout.setBackgroundColor(0xCC000000.toInt())
-        layout.setPadding(24, 16, 24, 16)
+        layout.setBackgroundColor(0xDD000000.toInt())
+        layout.setPadding(40, 30, 40, 30)
 
         val txt = TextView(this)
-        txt.text = "♟️ ..."
+        txt.text = "♟️ ... (toque)"
+        txt.textSize = 20f
         txt.setTextColor(0xFFFFFFFF.toInt())
         overlayText = txt
 
         val btn = TextView(this)
-        btn.text = "  🔄"
+        btn.text = "   🔄"
+        btn.textSize = 24f
         btn.setTextColor(0xFFFFFFFF.toInt())
-        btn.setPadding(16, 0, 0, 0)
-        btn.setOnClickListener {
-            manualWhiteBottom = !(manualWhiteBottom ?: true)
-            lastBitmap?.let { b -> analyze(b) }
-        }
 
         layout.addView(txt)
         layout.addView(btn)
@@ -606,12 +987,60 @@ class OverlayService : Service() {
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         )
         lp.gravity = Gravity.TOP or Gravity.START
         lp.x = 40
         lp.y = 200
+
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var downAt = 0L
+        var moved = false
+
+        layout.setOnTouchListener { _, ev ->
+            when (ev.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = lp.x
+                    startY = lp.y
+                    touchX = ev.rawX
+                    touchY = ev.rawY
+                    downAt = System.currentTimeMillis()
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (ev.rawX - touchX).toInt()
+                    val dy = (ev.rawY - touchY).toInt()
+                    if (Math.abs(dx) > 15 || Math.abs(dy) > 15) moved = true
+                    if (moved) {
+                        lp.x = startX + dx
+                        lp.y = startY + dy
+                        wm?.updateViewLayout(layout, lp)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        if (System.currentTimeMillis() - downAt > 900) {
+                            stopSelf()                       // toque longo fecha o assistente
+                        } else {
+                            if (ev.x >= btn.left) swapTurn = !swapTurn
+                            lastFen = null                   // força recalcular
+                            val b = lastBitmap
+                            if (b != null) analyze(b) else retry = true
+                        }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
 
         overlayLayout = layout
         wm?.addView(layout, lp)
@@ -628,14 +1057,14 @@ class OverlayService : Service() {
 
     @Suppress("DEPRECATION")
     private fun buildNotif(): Notification {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            return Notification.Builder(this, "ov")
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, "ov")
                 .setContentTitle("Xadrez Assistente")
                 .setContentText("Ativo")
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
                 .build()
         } else {
-            return Notification.Builder(this)
+            Notification.Builder(this)
                 .setContentTitle("Xadrez Assistente")
                 .setContentText("Ativo")
                 .setSmallIcon(android.R.drawable.ic_menu_info_details)
@@ -644,11 +1073,18 @@ class OverlayService : Service() {
     }
 
     override fun onDestroy() {
+        if (destroyed) { super.onDestroy(); return }
+        destroyed = true
         super.onDestroy()
+        main.removeCallbacksAndMessages(null)
+        try { heldImage?.close() } catch (_: Exception) {}
+        try { virtualDisplay?.release() } catch (_: Exception) {}
         try { imageReader?.close() } catch (_: Exception) {}
         try { projection?.stop() } catch (_: Exception) {}
         try { engine?.stop() } catch (_: Exception) {}
-        overlayLayout?.let { wm?.removeView(it) }
+        try { overlayLayout?.let { wm?.removeView(it) } } catch (_: Exception) {}
+        exec.shutdownNow()
+        ScreenTextReader.close()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -656,7 +1092,9 @@ class OverlayService : Service() {
 EOF
 
 # ============ 11) BUILD ============
-[ ! -f gradlew ] && gradle wrapper --gradle-version 8.2
+if [ ! -f gradlew ]; then
+    gradle wrapper --gradle-version 8.2
+fi
 chmod +x gradlew
 ./gradlew assembleDebug --no-daemon
 cp "$ROOT/build/outputs/apk/debug/app-debug.apk" ./XadrezAssistente.apk
